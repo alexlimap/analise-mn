@@ -240,9 +240,6 @@ button.sec:hover,.sec[aria-expanded=true]{background:var(--suave)}
 @media (max-width:1100px){.alav{grid-template-columns:minmax(0,1fr)}.situa{text-align:left}}
 @media (max-width:820px){.opcoes button{flex:1;min-width:0;padding-inline:4px}}
 @media (max-width:640px){.opcoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
-.travadas li{display:grid;grid-template-columns:minmax(0,1fr) auto 96px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--linha);font-size:15px}
-.travadas .botao{padding:4px 10px}
-.liberado{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .vazio{padding:20px;border:1px dashed var(--linha2);border-radius:10px;color:var(--tinta2);margin-top:16px}
 
 /* plano */
@@ -1558,12 +1555,12 @@ pago	Serviço Autônomo de Água e Esgoto - SAAE															1147642581</div>
     <div class="filtros">
       <label class="oculto" for="escopo">Secretaria</label><select id="escopo"></select>
       <label class="oculto" for="busca">Buscar</label><input type="search" id="busca" placeholder="Buscar fornecedor ou receita">
-      <select id="quais" aria-label="Quais credores mostrar"><option value="todos">Todos os credores</option><option value="corta">Só os que podem ser reduzidos</option><option value="fora">Só os que estão fora da conta</option></select>
+      <select id="quais" aria-label="Quais credores mostrar"><option value="todos">Todos os credores</option><option value="corta">Só contratos, sem folha e encargos</option><option value="fora">Só os que estão fora da conta</option></select>
     </div>
     <div id="entra"></div>
     <p class="nota" id="ordem"></p>
     <div id="lista"></div>
-    <details id="mais-lote"><summary>Cortar o mesmo percentual de todos</summary><p class="nota">Vale para as despesas da secretaria e da busca escolhidas acima.</p><div class="botoes"><button class="botao" data-lote="0.05">Cortar 5%</button><button class="botao" data-lote="0.1">Cortar 10%</button><button class="botao" data-lote="0.2">Cortar 20%</button></div></details>
+    <details id="mais-lote"><summary>Cortar o mesmo percentual de todos os contratos</summary><p class="nota">Vale para os contratos da secretaria e da busca escolhidas acima. Folha, encargos, tributos e outros gastos obrigatórios só mudam um por um, na lista.</p><div class="botoes"><button class="botao" data-lote="0.05">Cortar 5%</button><button class="botao" data-lote="0.1">Cortar 10%</button><button class="botao" data-lote="0.2">Cortar 20%</button></div></details>
     <p class="nota" id="res-fonte"></p>
     <div class="ir"><button class="botao" data-ir="passo-secretaria">Voltar</button><button class="botao forte" data-ir="passo-plano">Próximo: plano de ação</button></div>
   </section>
@@ -1639,6 +1636,7 @@ pago	Serviço Autônomo de Água e Esgoto - SAAE															1147642581</div>
       <li><h3>Mínimo, médio e máximo</h3><p>São os da aba Despesas: contam só os meses com nota, e o médio é a mediana. Por isso não se soma o médio dos credores. Quem emitiu uma nota no ano tem médio igual ao valor dela.</p></li>
       <li><h3>Teto de um credor</h3><p>Em cada mês, só o que passou do teto vira economia. O total é dividido por todos os meses do período, com ou sem nota. Nenhum teto economiza mais do que foi gasto.</p></li>
       <li><h3>Contrato recorrente</h3><p>Tem nota em pelo menos 6 de cada 10 meses e não é obra. Só ele entra no ajuste em lote até fechar a conta.</p></li>
+      <li><h3>Folha e outros gastos obrigatórios</h3><p>Têm opção de corte na lista, um por um. Ficam fora da sugestão automática, do corte por percentual e do “cortar X% resolve tudo”, porque dependem de lei, de acordo ou de decisão sobre pessoal.</p></li>
       <li><h3>Início do ajuste</h3><p>Rende do mês escolhido em diante. Começar no quarto mês rende 9 de 12.</p></li>
       <li><h3>Receita</h3><p>De cada real a mais de FPM, ICMS ou IPVA, contam R$ 0,80, porque 20% vão para o FUNDEB.</p></li>
     </ul>
@@ -2042,7 +2040,7 @@ const Motor = (() => {
     return { secretaria: nomeProprio(limpo || unidade) || 'Não identificada', papel: 'prefeitura' };
   }
 
-  /* ---------- o que fica fora dos ajustes ---------- */
+  /* ---------- grupos protegidos: têm corte um a um, mas ficam fora da sugestão e do lote ---------- */
   // Com a natureza da despesa (dados do painel) vale o elemento; sem ela (planilha), o nome do credor.
   const TRAVA_ELEMENTO = [
     ['319034', null], ['319013', 'Encargos e previdência'], ['319113', 'Encargos e previdência'], ['319091', 'Sentenças judiciais'],
@@ -2157,7 +2155,7 @@ const Motor = (() => {
   // previdencia: 'fora' porque recurso de regime próprio só paga benefício (CF, art. 167, XII; Lei 9.717/1998, art. 1º, III).
   // doze: false conta só os meses fechados; true usa a fórmula da planilha, com o saldo do período somado de novo.
   // fora: credores que a pessoa tirou da despesa, no formato "secretaria|trava|credor".
-  const PADRAO = { doze: false, previdencia: 'fora', fora: [], planejado: null, liberados: [], fechado: null };
+  const PADRAO = { doze: false, previdencia: 'fora', fora: [], planejado: null, fechado: null };
 
   function analisar(base, regras = {}, info = {}) {
     const r = { ...PADRAO, ...info.regras, ...regras }, plano = r.planejado ?? info.planejado ?? {};
@@ -2192,7 +2190,7 @@ const Motor = (() => {
     for (const s of secretarias) s.conta = conta(s);
 
     /* alavancas */
-    const credores = [], alavancas = new Map(), travadas = new Map(), livres = new Set(r.liberados);
+    const credores = [], alavancas = new Map();
     for (const s of secretarias) {
       const b = base.secs.get(s.nome);
       for (const [k, c] of b.credores) {
@@ -2201,15 +2199,10 @@ const Motor = (() => {
         const saiu = fora.has(`${s.nome}|${k}`), cred = { chave: `${s.nome}|${k}`, nome: c.credor, sec: s.nome, trava: c.trava, conta: conta(s), fora: saiu, alav: null, ...e };
         credores.push(cred);
         if (saiu) continue;
-        if (c.trava && !(livres.has(c.trava) && s.papel !== 'previdencia')) {
-          if (!travadas.has(c.trava)) travadas.set(c.trava, { grupo: c.trava, media: 0, porSec: new Map(), credores: 0 });
-          const t = travadas.get(c.trava);
-          t.media += e.media; t.credores++; t.porSec.set(s.nome, (t.porSec.get(s.nome) ?? 0) + e.media);
-          continue;
-        }
-        const id = `D|${s.nome}|${c.credor}`;
+        // O mesmo credor pode aparecer em dois grupos: o segundo leva o grupo no id
+        const simples = `D|${s.nome}|${c.credor}`, id = alavancas.has(simples) ? `${simples}|${c.trava ?? ''}` : simples;
         cred.alav = id;
-        alavancas.set(id, { id, lado: 'despesa', sec: s.nome, nome: c.credor, obra: c.obra, conta: conta(s), serie: recorte(c.serie), ...e });
+        alavancas.set(id, { id, lado: 'despesa', sec: s.nome, nome: c.credor, trava: c.trava, obra: c.obra, conta: conta(s), serie: recorte(c.serie), ...e });
       }
       for (const x of b.receitas.values()) {
         const serie = recorte(x.serie), media = soma(serie) / n;
@@ -2226,7 +2219,7 @@ const Motor = (() => {
     const futuros = Array.from({ length: 12 }, (_, t) => somaMes(info.horizonte ?? somaMes(ate, 1), t));
     return {
       regras: r, plano, ate, fechados, janela, n, futuros, secretarias, tesouro: caixa?.papel === 'tesouro' ? caixa : null, sobraPrev, parcelas, total, saldo12: r.doze ? soma(secretarias.filter(conta).map((s) => s.saldo)) / 12 : 0, estimados,
-      necessidade: Math.max(0, -12 * total), alavancas, credores: credores.sort((a, b) => b.media - a.media), travadas: [...travadas.values()].sort((a, b) => b.media - a.media),
+      necessidade: Math.max(0, -12 * total), alavancas, credores: credores.sort((a, b) => b.media - a.media),
       historico, bruto: Object.fromEntries(Object.entries(base.bruto).map(([k, v]) => [k, k === 'pago' && !base.pagoMensal ? v : recorte(v)])), pagoMensal: base.pagoMensal,
     };
   }
@@ -2274,12 +2267,12 @@ const Motor = (() => {
     return { receita, liquidado, porSec };
   }
 
-  const recorrente = (i) => i.lado === 'despesa' && i.conta && !i.obra && i.k >= Math.ceil(i.n * 0.6);
+  const recorrente = (i) => i.lado === 'despesa' && i.conta && !i.trava && !i.obra && i.k >= Math.ceil(i.n * 0.6);
 
   // Quanto cada lado teria de mudar, sozinho, para resolver o problema inteiro
   function esforco(an, inicio, sec) {
     const k = 13 - inicio, itens = [...an.alavancas.values()].filter((i) => i.conta && (!sec || i.sec === sec)), n = an.necessidade;
-    const rec = soma(itens.filter((i) => i.lado === 'receita' && i.propria).map((i) => i.media * i.liquido)), D = itens.filter((i) => i.lado === 'despesa'), desp = soma(D.map((i) => i.media)), R = D.filter(recorrente);
+    const rec = soma(itens.filter((i) => i.lado === 'receita' && i.propria).map((i) => i.media * i.liquido)), D = itens.filter((i) => i.lado === 'despesa' && !i.trava), desp = soma(D.map((i) => i.media)), R = D.filter(recorrente);
     const no = (alvo) => soma(R.map((i) => economia(i, i[alvo])));
     return { n, rec, desp, receita: rec > 0 ? n / (rec * k) : Infinity, despesa: desp > 0 && n <= desp * k ? n / (desp * k) : Infinity, noMedio: no('med'), noMinimo: no('min'), contratos: R.length };
   }
@@ -2380,7 +2373,7 @@ const Motor = (() => {
   function simular() { E.sim = Motor.simular(E.an, listaAjustes()); }
   const totalCom = (troca) => Motor.analisar(E.base, { ...E.regras, ...troca }, E.info).total;
   const daPlanilha = () => (E.info.conferencia ? soma(E.info.conferencia.map((l) => l[3])) : null);
-  const COMO_PLANILHA = { doze: true, previdencia: 'dentro', fora: [], planejado: null, liberados: [], fechado: null };
+  const COMO_PLANILHA = { doze: true, previdencia: 'dentro', fora: [], planejado: null, fechado: null };
   /* ---------- o que entra na despesa ---------- */
   const tirados = () => E.an.credores.filter((c) => c.fora && c.conta);
   const GRUPO = { Folha: 'Folha de pagamento' }, nomeGrupo = (g) => GRUPO[g] ?? g;
@@ -2543,7 +2536,6 @@ const Motor = (() => {
     if (tirados().length) vale.push(`${nomesFora()} fora da despesa, ${rs(soma(tirados().map((c) => c.media)))} por mês`);
     if (!camaraDentro()) vale.push('o repasse da Câmara fora da conta');
     if (an.n < 12 && !an.janela.some((k) => k.endsWith('-12'))) vale.push('o 13º, o FPM extra e outros valores maiores de fim de ano fora da conta');
-    if (an.regras.liberados.length) vale.push(`também podem mudar: ${lista(an.regras.liberados.map((g) => g.toLowerCase()))}`);
     $('vale').innerHTML = vale.map((v) => `<li>${esc(v)}</li>`).join('');
     const av = [];
     if (an.sobraPrev > 0 && an.regras.previdencia === 'dentro' && an.total >= 0 && an.total - an.sobraPrev < 0) av.push(`A conta só fecha com a sobra da Previdência. Sem ela, faltam ${rs(an.sobraPrev - an.total)} por mês.`);
@@ -2713,9 +2705,19 @@ const Motor = (() => {
     const av = aviso(it, a);
     return `${it.lado === 'receita' ? 'Rende' : 'Economiza'} ${rs(a.mensal)} por mês${n > 0 && it.conta ? `, ${pct(a.rende / n)} do problema` : ''}${av ? `<span>${av}</span>` : ''}`;
   }
+  const AVISO_GRUPO = {
+    Folha: 'Salário não se corta direto. A redução vem de horas extras, gratificações, comissionados e temporários.',
+    'Encargos e previdência': 'É obrigação legal: só cai se a folha cair.',
+    'Tributos e parcelamentos': 'É obrigação legal: pagar menos vira dívida.',
+    'Sentenças judiciais': 'É ordem judicial: reduzir depende de acordo ou de decisão da Justiça.',
+    'Dívida': 'É contrato de dívida: reduzir depende de renegociar com o credor.',
+    'Benefícios da previdência': 'Aposentadorias e pensões são direito de quem recebe.',
+    'Outros governos e consórcios': 'Depende de rever o convênio ou o acordo com o outro órgão.',
+  };
   // Um aviso por linha, o mais importante
   function aviso(it, a) {
     if (it.lado === 'receita') return it.liquido < 1 ? 'É repasse e não depende da prefeitura. Contam 80%, porque o resto vai para o FUNDEB.' : it.propria ? '' : 'É repasse e não depende só da prefeitura.';
+    if (AVISO_GRUPO[it.trava]) return AVISO_GRUPO[it.trava];
     if (a.v < it.min - 1) return `Abaixo do menor mês, ${rs(it.min)}: exige rever ou encerrar o contrato.`;
     if (it.obra) return 'É obra: segurar a medição só adia o gasto.';
     if (it.k <= 3) return `${it.k === 1 ? 'Só uma nota' : `Só ${it.k} notas`} no período: economiza se não repetir.`;
@@ -2726,8 +2728,8 @@ const Motor = (() => {
     const base = soma(E.an.credores.filter((x) => x.conta).map((x) => x.media));
     return `<div class="alav-nome"><label class="marca" title="Entra na conta"><input type="checkbox" data-entra="${esc(c.chave)}"${c.fora ? '' : ' checked'} aria-label="${esc(c.nome)}, ${esc(c.sec)}: entra na conta"></label><div><b>${esc(c.nome)}</b><span><strong class="num">${rs(c.media)}</strong> por mês · ${pct(c.media / base)} da despesa · ${esc(c.sec)}${c.k < c.n ? ` · nota em ${c.k} de ${c.n} meses` : ''}</span></div></div>`;
   }
-  // Credor sem corte possível: aparece na ordem do gasto e pode sair da conta
-  const parado = (c) => `<li class="alav fixado${c.fora ? ' saiu' : ''}">${cabecaCredor(c)}<p class="situa">${c.fora ? 'Fora da conta' : `${esc(nomeGrupo(c.trava ?? ''))}: entra na conta, sem opção de corte`}</p></li>`;
+  // Credor fora da conta: aparece na ordem do gasto e pode voltar
+  const parado = (c) => `<li class="alav fixado saiu">${cabecaCredor(c)}<p class="situa">Fora da conta</p></li>`;
   function alavanca(it) {
     const c = it.lado === 'despesa' && E.an.credores.find((x) => x.alav === it.id);
     return `<li class="alav" data-i="${E.indice.indexOf(it.id)}">${c ? cabecaCredor(c) : `<div class="alav-nome"><div><b>${esc(it.nome)}</b><span>${esc(it.sec)} · ${rs(it.media)} por mês</span></div></div>`}${opcoes(it)}${painelLivre(it)}<p class="efeito"${E.ajustes.has(it.id) ? '' : ' hidden'}>${textoEfeito(it)}</p></li>`;
@@ -2763,16 +2765,12 @@ const Motor = (() => {
     $('mais-lote').hidden = $('quais').hidden = $('entra').hidden = $('ordem').hidden = rec;
     $('entra').innerHTML = rec ? '' : blocoEntra('lista'); meioMarcados($('entra')); $('quais').value = E.ver.quais;
     // Despesa: do maior gasto para o menor, com folha e tudo, como na planilha
-    const qq = acha(E.busca), creds = an.credores.filter((c) => (E.sec ? c.sec === E.sec : c.conta) && (!qq || acha(`${c.nome} ${c.sec} ${c.trava ?? ''}`).includes(qq)) && (E.ver.quais === 'todos' || (E.ver.quais === 'corta' ? c.alav : c.fora)));
+    const qq = acha(E.busca), creds = an.credores.filter((c) => (E.sec ? c.sec === E.sec : c.conta) && (!qq || acha(`${c.nome} ${c.sec} ${c.trava ?? ''}`).includes(qq)) && (E.ver.quais === 'todos' || (E.ver.quais === 'corta' ? c.alav && !c.trava : c.fora)));
     const todos = v.filter((i) => i.lado === E.lado).sort((a, b) => b.propria - a.propria || b.media - a.media);
     const base = !rec ? creds : !E.ver.repasse && !q ? todos.filter((i) => i.propria || ajustado(i)) : todos, mostra = base.filter((i, j) => j < (q ? 60 : E.ver.n) || (rec ? ajustado(i) : i.alav && E.ajustes.has(i.alav))), resto = base.length - mostra.length, rep = rec ? todos.length - base.length : 0;
     $('ordem').textContent = `${plural(creds.length, 'credor', 'credores')}, do maior gasto para o menor.`;
-    const trav = rec || q ? [] : an.travadas.map((t) => ({ ...t, v: E.sec ? t.porSec.get(E.sec) ?? 0 : t.media })).filter((t) => t.v >= 100), lib = an.regras.liberados;
-    const abertas = $('lista').querySelector('.travadas')?.open;
     $('lista').innerHTML = `${mostra.length ? `<ul>${mostra.map((i) => (rec ? alavanca(i) : i.alav ? alavanca(an.alavancas.get(i.alav)) : parado(i))).join('')}</ul>` : `<p class="vazio">${q ? 'Nada encontrado. Mude a busca ou a secretaria.' : rec ? 'Aqui só há repasse, que não depende da prefeitura.' : 'Nenhum credor com esta escolha.'}</p>`}
-      ${resto > 0 ? `<button class="botao" data-ver="${E.ver.n + 20}">Mostrar mais ${Math.min(20, resto)} de ${resto}</button>` : ''}${rep > 0 ? `<button class="botao" data-ver="repasse">Mostrar ${plural(rep, 'repasse', 'repasses')}</button>` : ''}
-      ${trav.length ? `<details class="travadas"${abertas ? ' open' : ''}><summary>Sem opção de corte: ${rs(soma(trav.map((t) => t.v)))} por mês</summary><ul>${trav.map((t) => `<li><div>${esc(t.grupo)}</div><b class="num">${rs(t.v)}</b>${/^(Folha|Benef|Encargos)/.test(t.grupo) ? '<span></span>' : `<button class="botao" data-libera="${esc(t.grupo)}">Liberar</button>`}</li>`).join('')}</ul></details>` : ''}
-      ${lib.length && !rec ? `<div class="liberado">${lib.map((g) => `<button class="botao" data-trava="${esc(g)}">Travar ${esc(g.toLowerCase())} de novo</button>`).join('')}</div>` : ''}`;
+      ${resto > 0 ? `<button class="botao" data-ver="${E.ver.n + 20}">Mostrar mais ${Math.min(20, resto)} de ${resto}</button>` : ''}${rep > 0 ? `<button class="botao" data-ver="repasse">Mostrar ${plural(rep, 'repasse', 'repasses')}</button>` : ''}`;
     pintarSugestao();
   }
   // Refaz a linha; durante o arraste, só os textos
@@ -2842,7 +2840,7 @@ const Motor = (() => {
       const i = E.indice.indexOf(a.id), p = E.plano[a.id] ?? {};
       const feito = [p.oque, p.resp, p.prazo && p.prazo.split('-').reverse().join('/')].filter(Boolean).join(' · ');
       return `<div class="acao" data-id="${i}"><div class="texto"><div><b>${esc(acaoPadrao(a))}</b><br><small>${esc(a.it.sec)}, a partir de ${mes(E.an.futuros[a.inicio - 1])}</small></div><div class="rende"><b class="num">${rs(a.mensal)}</b><br><small>por mês</small></div></div>
-        <details><summary>${feito ? esc(feito) : 'Definir responsável e prazo'}</summary><div class="campos"><label class="larga">O que fazer<input type="text" id="oque-${i}" data-c="oque" value="${esc(p.oque)}" placeholder="${a.it.lado === 'receita' ? 'Ex.: cobrar dívida ativa' : 'Ex.: renegociar contrato'}"></label>
+        <details><summary>${feito ? esc(feito) : 'Definir responsável e prazo'}</summary><div class="campos"><label class="larga">O que fazer<input type="text" id="oque-${i}" data-c="oque" value="${esc(p.oque)}" placeholder="${a.it.lado === 'receita' ? 'Ex.: cobrar dívida ativa' : a.it.trava === 'Folha' ? 'Ex.: reduzir horas extras' : 'Ex.: renegociar contrato'}"></label>
         <label>Responsável<input type="text" id="resp-${i}" data-c="resp" value="${esc(p.resp)}"></label>
         <label>Prazo<input type="date" id="prazo-${i}" data-c="prazo" value="${esc(p.prazo)}"></label>
         <button class="botao" data-zera="${i}">Tirar do plano</button></div></details></div>`;
@@ -3027,15 +3025,13 @@ const Motor = (() => {
       else if (d.voltaTodos !== undefined) mudarEntrada(E.regras.fora ?? [], true);
       else if (d.lado) { E.lado = d.lado; E.ver.n = 15; pintarAlavancas(); $('lado').querySelector(`[data-lado="${d.lado}"]`).focus({ preventScroll: true }); }
       else if (b.id === 'aplicar') { const pr = proposta(); emLote(() => { for (const a of pr) E.ajustes.set(a.id, { v: a.v, inicio: a.inicio }); }, () => `${plural(pr.length, 'ajuste aplicado', 'ajustes aplicados')}`); }
-      else if (d.lote) { const alvo = visiveis().filter((i) => i.lado === 'despesa' && i.conta), k = inicioPadrao(); emLote(() => { for (const i of alvo) E.ajustes.set(i.id, { v: Motor.tetoPara(i, i.media * +d.lote), inicio: k }); }, () => `Corte de ${N[0].format(+d.lote * 100)}% em ${plural(alvo.length, 'despesa', 'despesas')}`); }
+      else if (d.lote) { const alvo = visiveis().filter((i) => i.lado === 'despesa' && i.conta && !i.trava), k = inicioPadrao(); emLote(() => { for (const i of alvo) E.ajustes.set(i.id, { v: Motor.tetoPara(i, i.media * +d.lote), inicio: k }); }, () => `Corte de ${N[0].format(+d.lote * 100)}% em ${plural(alvo.length, 'despesa', 'despesas')}`); }
       else if (d.resolver) { filtrar(d.resolver); irPara('passo-resolve'); }
       else if (d.zera !== undefined) { E.ajustes.delete(E.indice[+d.zera]); simular(); pintarAlavancas(); pintarEfeito(); guardar(); }
       else if (d.modo) { const n = b.closest('.plan').dataset.secPlano; planejar(n, { modo: d.modo }); recalcular(); pintarTudo(); guardar(); document.querySelector(`#conta [data-sec-plano="${CSS.escape(n)}"] [data-modo="${d.modo}"]`)?.focus({ preventScroll: true }); }
       else if (b.id === 'plan-volta') trocarRegra({ planejado: { ...E.info.planejado, ...E.an.plano } });
       else if (d.tiraPlano !== undefined) { const p = { ...E.an.plano }; delete p[b.closest('.plan').dataset.secPlano]; trocarRegra({ planejado: p }); }
       else if (d.sec !== undefined) { filtrar(E.sec === d.sec ? '' : d.sec); $('secs').querySelector(`[data-sec="${CSS.escape(d.sec)}"]`)?.focus({ preventScroll: true }); }
-      else if (d.libera) { trocarRegra({ liberados: [...E.an.regras.liberados, d.libera] }); recado(`${d.libera}: agora pode mudar`); }
-      else if (d.trava) trocarRegra({ liberados: E.an.regras.liberados.filter((g) => g !== d.trava) });
       else if (d.ir) irPara(d.ir);
       else if (d.ver === 'repasse') { E.ver.repasse = true; E.ver.n = 60; pintarAlavancas(); }
       else if (d.ver) { E.ver.n = +d.ver; pintarAlavancas(); }
